@@ -100,14 +100,16 @@ def test_list_certificates_empty_when_certutil_fails():
 
 def test_install_uses_trusted_ca_flag(tmp_path):
     profile = BrowserProfile("chrome", "Chrome", tmp_path)
-    pem = tmp_path / "ca.pem"
-    pem.write_text("dummy")
+    pem = "dummy"
     ok = SimpleNamespace(returncode=0, stdout="")
 
     with patch.object(browsers, "_run_certutil", return_value=ok) as run:
         assert browsers.install_certificate(profile, pem, "MyCA") is True
 
     args = run.call_args[0][0]
+    # the certificate goes over stdin, no file path is given to certutil
+    assert run.call_args[1]["input"] == pem
+    assert "-i" not in args
     assert args[:2] == ["-A", "-n"]
     assert "MyCA" in args
     assert "-t" in args

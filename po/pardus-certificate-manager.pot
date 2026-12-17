@@ -173,12 +173,23 @@ msgstr ""
 msgid "Could not install '{}'."
 msgstr ""
 
+#: src/MainWindow.py:205
+msgid ""
+"'{}' could not be installed and the change could not be undone completely. "
+"The system may still trust this certificate. Run 'update-ca-certificates' as "
+"administrator to fix it."
+msgstr ""
+
 #: src/MainWindow.py:201
 msgid "Yes"
 msgstr ""
 
 #: src/MainWindow.py:201
 msgid "No"
+msgstr ""
+
+#: src/MainWindow.py:299
+msgid "The certificate file has been changed. Please open it again."
 msgstr ""
 
 #: src/MainWindow.py:212

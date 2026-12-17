@@ -104,11 +104,11 @@ def list_profiles():
     return list_firefox_profiles() + list_chrome_profiles()
 
 
-def _run_certutil(args):
+def _run_certutil(args, input=None):
     try:
         return subprocess.run(
             ["certutil", *args],
-            capture_output=True, text=True, check=False,
+            input=input, capture_output=True, text=True, check=False,
         )
     except FileNotFoundError:
         return None
@@ -156,16 +156,20 @@ def export_certificate_pem(profile, nickname):
     return result.stdout
 
 
-def install_certificate(profile, pem_path, nickname, trust="C,,"):
+def install_certificate(profile, pem, nickname, trust="C,,"):
     """
     Install a certificate into profile db
+
+    The PEM text goes to certutil over stdin instead of a file path, so
+    what was previewed is what gets installed
     """
     # Create the db if missing
     # 0700 so only this user can read it
     profile.db_path.mkdir(parents=True, exist_ok=True, mode=0o700)
     result = _run_certutil(
-        ["-A", "-n", nickname, "-t", trust, "-i",
-         str(pem_path), "-d", f"sql:{profile.db_path}"],
+        ["-A", "-n", nickname, "-t", trust, "-a",
+         "-d", f"sql:{profile.db_path}"],
+        input=pem,
     )
     return _ran_successfully(result)
 

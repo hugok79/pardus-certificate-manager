@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import NameOID
 
 from system.certificate_info import fingerprint_sha256
@@ -10,6 +11,15 @@ from system.certificate_info import fingerprint_sha256
 SYSTEM_CERT_DIR = Path("/etc/ssl/certs")
 LOCAL_CA_DIR = Path("/usr/local/share/ca-certificates")
 _HELPER = Path("/usr/libexec/pardus-certificate-manager/system_cert_admin.py")
+# Exit code of the helper, same value as EXIT_NOT_UNDONE in system_cert_admin.py
+_EXIT_NOT_UNDONE = 3
+
+
+class UndoIncomplete(Exception):
+    """
+    The install failed and the undo did not finish.
+    Unlike a False return, the system may still trust the certificate.
+    """
 
 
 @dataclass(frozen=True)
@@ -18,6 +28,7 @@ class CertificateItem:
     path: Path
     source: str  # system-user-imported
     removable_name: str = None
+
 
 def load_certificate(path):
     try:
@@ -75,19 +86,23 @@ def list_all_certificates():
     return user + list_system_certificates(seen)
 
 
-def install_certificate(source_path):
+def install_certificate(cert):
     """
-    Install a PEM cert into the system trust store
+    Install an already loaded cert into the system trust store
+
+    The helper gets the PEM over stdin instead of a path, so the file is
+    read only once and what was previewed is what gets installed
+
+    Raises UndoIncomplete if the install failed and could not be undone
     """
-    source = Path(source_path)
-    cert = load_certificate(source)
-    if cert is None:
-        return False
     name = fingerprint_sha256(cert) + ".crt"
     result = subprocess.run(
-        ["pkexec", str(_HELPER), "install", str(source), name],
-        capture_output=True, text=True, check=False,
+        ["pkexec", str(_HELPER), "install", name],
+        input=cert.public_bytes(serialization.Encoding.PEM),
+        capture_output=True, check=False,
     )
+    if result.returncode == _EXIT_NOT_UNDONE:
+        raise UndoIncomplete()
     return result.returncode == 0
 
 
@@ -100,4 +115,3 @@ def remove_certificate(removable_name):
         capture_output=True, text=True, check=False,
     )
     return result.returncode == 0
-

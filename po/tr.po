@@ -175,6 +175,16 @@ msgstr "Kurulum başarısız"
 msgid "Could not install '{}'."
 msgstr "'{}' kurulamadı."
 
+#: src/MainWindow.py:205
+msgid ""
+"'{}' could not be installed and the change could not be undone completely. "
+"The system may still trust this certificate. Run 'update-ca-certificates' as "
+"administrator to fix it."
+msgstr ""
+"'{}' kurulamadı ve yapılan değişiklik tamamen geri alınamadı. Sistem bu "
+"sertifikaya hâlâ güveniyor olabilir. Düzeltmek için yönetici olarak "
+"'update-ca-certificates' komutunu çalıştırın."
+
 #: src/MainWindow.py:201
 msgid "Yes"
 msgstr "Evet"
@@ -182,6 +192,10 @@ msgstr "Evet"
 #: src/MainWindow.py:201
 msgid "No"
 msgstr "Hayır"
+
+#: src/MainWindow.py:299
+msgid "The certificate file has been changed. Please open it again."
+msgstr "Sertifika dosyası değiştirildi. Lütfen yeniden açın."
 
 #: src/MainWindow.py:212
 msgid "This certificate has expired."

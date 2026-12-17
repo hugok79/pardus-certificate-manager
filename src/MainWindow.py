@@ -2,12 +2,14 @@ import os
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk
+from gi.repository import Gio, GLib, Gtk
 
 import locale
 from locale import gettext as _
 
 from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
 
 from system import certificate_info, system_cert_store
 from browsers import browser_cert_store
@@ -87,6 +89,9 @@ class MainWindow:
         self.cert_details_dialog = self.builder.get_object("cert_details_dialog")
         self.cert_details_dialog.set_transient_for(self.window)
         self.details_warning_label = self.builder.get_object("details_warning_label")
+        self.details_install_button = self.builder.get_object("details_install_button")
+        self.cert_file_changed = False
+        self.import_file_state = None
         self.details_values = {
             "file": self.builder.get_object("details_file_value"),
             "subject": self.builder.get_object("details_subject_value"),
@@ -191,7 +196,20 @@ class MainWindow:
         if not self.show_certificate_details(path, cert):
             return
 
-        if system_cert_store.install_certificate(path):
+        # Install the certificate that was previewed, not the file again
+        try:
+            installed = system_cert_store.install_certificate(cert)
+        except system_cert_store.UndoIncomplete:
+            self.show_error(
+                _("Install failed"),
+                _("'{}' could not be installed and the change could not be "
+                  "undone completely. The system may still trust this "
+                  "certificate. Run 'update-ca-certificates' as administrator "
+                  "to fix it.").format(path.name),
+            )
+            return
+
+        if installed:
             self.load_certificates()
             self.show_info(
                 _("Certificate installed"),
@@ -210,8 +228,20 @@ class MainWindow:
         filename = self.import_chooser.get_filename()
         self.import_chooser.hide()
         if response == Gtk.ResponseType.OK and filename:
-            return Path(filename)
+            path = Path(filename)
+            # Remember the file as it is before it gets read, it is compared
+            # again when Install is clicked
+            self.import_file_state = self.file_state(path)
+            return path
         return None
+
+    def file_state(self, path):
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        # Unlike mtime, ctime cannot be set back
+        return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
     def show_certificate_details(self, path, cert):
         info = certificate_info.cert_info(cert)
@@ -226,9 +256,52 @@ class MainWindow:
         self.details_values["status"].set_text(info["status"])
         self.set_warnings(info)
 
+        # Watch the file while it is previewed. If it changes, the install
+        # is blocked and the user has to open it again
+        self.cert_file_changed = False
+        self.details_install_button.set_sensitive(True)
+        monitor = None
+        try:
+            monitor = Gio.File.new_for_path(str(path)).monitor_file(
+                Gio.FileMonitorFlags.WATCH_MOVES, None
+            )
+            monitor.connect("changed", self.on_cert_file_changed)
+        except GLib.Error as error:
+            # Not fatal, only the previewed certificate can be installed anyway
+            print("Could not monitor certificate file: {}".format(error))
+
         response = self.cert_details_dialog.run()
+        # Check the file once more on Install. The monitor event may not have
+        # arrived yet, or the file changed before the monitor was started.
+        # A file that cannot be checked counts as changed
+        if (
+            response == Gtk.ResponseType.OK
+            and not self.cert_file_changed
+            and (
+                (state := self.file_state(path)) is None
+                or state != self.import_file_state
+            )
+        ):
+            self.on_cert_file_changed()
+            # Keep the dialog open, Install is disabled now
+            response = self.cert_details_dialog.run()
         self.cert_details_dialog.hide()
-        return response == Gtk.ResponseType.OK
+        if monitor is not None:
+            monitor.cancel()
+        return response == Gtk.ResponseType.OK and not self.cert_file_changed
+
+    def on_cert_file_changed(self, *args):
+        self.cert_file_changed = True
+        self.details_install_button.set_sensitive(False)
+        self.details_warning_label.set_markup(
+            "<b><span color='red'>{}</span></b>".format(
+                GLib.markup_escape_text(
+                    _("The certificate file has been changed. "
+                      "Please open it again."), -1
+                )
+            )
+        )
+        self.details_warning_label.show()
 
     def set_warnings(self, info):
         messages = []
@@ -395,7 +468,9 @@ class MainWindow:
             )
             return
 
-        if browser_cert_store.install_certificate(profile, path, nickname):
+        # Install the certificate that was previewed, not the file again
+        pem = cert.public_bytes(serialization.Encoding.PEM).decode()
+        if browser_cert_store.install_certificate(profile, pem, nickname):
             self.on_browser_profile_changed(self.browser_combo)
             self.show_info(
                 _("Certificate added"),
